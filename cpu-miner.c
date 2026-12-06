@@ -3643,8 +3643,18 @@ int main(int argc, char *argv[])
          applog(LOG_ERR,"Invalid coinbase address: '%s'", coinbase_address );
          return EXIT_FAILURE;
       }
-      if ( pk_script_size == 34 && pk_script[0] == 0x51 && pk_script[1] == 0x20 )
-         applog(LOG_WARNING, "Witness v1/32 payout: use ML-DSA-65 on Garlicoin only after confirmed network activation");
+      if ( opt_algo == ALGO_ALLIUM && pk_script_size == 34 &&
+           pk_script[0] == 0x51 && pk_script[1] == 0x20 )
+      {
+         if ( strncasecmp(coinbase_address, "grlc1p", 6) &&
+              strncasecmp(coinbase_address, "tgrlc1p", 7) &&
+              strncasecmp(coinbase_address, "rgrlc1p", 7) )
+         {
+            applog(LOG_ERR, "Invalid Garlicoin witness v1 payout address prefix");
+            return EXIT_FAILURE;
+         }
+         applog(LOG_WARNING, "ML-DSA-65 payout: use only after confirmed activation on the connected Garlicoin network");
+      }
    }
 
 	pthread_mutex_init( &stats_lock, NULL );
