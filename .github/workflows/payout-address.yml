@@ -1,0 +1,19 @@
+name: Payout address regression
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  payout-address:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test production payout decoder
+        run: python3 tests/test_coinbase_address.py

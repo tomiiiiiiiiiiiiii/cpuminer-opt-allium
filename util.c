@@ -1008,7 +1008,11 @@ static const int8_t bech32_charset_rev[128] = {
      1,  0,  3, 16, 11, 28, 12, 14,  6,  4,  2, -1, -1, -1, -1, -1
 };
 
-static bool bech32_decode(char *hrp, uint8_t *data, size_t *data_len, const char *input) {
+/* BIP173 (v0) and BIP350 (v1-v16) share the same alphabet, but not the checksum. */
+#define BECH32_CONST 1U
+#define BECH32M_CONST 0x2bc830a3U
+
+static bool bech32_decode(char *hrp, uint8_t *data, size_t *data_len, uint32_t *encoding, const char *input) {
     uint32_t chk = 1;
     size_t i;
     size_t input_len = strlen(input);
@@ -1022,7 +1026,7 @@ static bool bech32_decode(char *hrp, uint8_t *data, size_t *data_len, const char
         ++(*data_len);
     }
     hrp_len = input_len - (1 + *data_len);
-    if (1 + *data_len >= input_len || *data_len < 6) {
+    if (1 + *data_len >= input_len || *data_len < 6 || hrp_len == 0) {
         return false;
     }
     *(data_len) -= 6;
@@ -1062,7 +1066,9 @@ static bool bech32_decode(char *hrp, uint8_t *data, size_t *data_len, const char
     if (have_lower && have_upper) {
         return false;
     }
-    return chk == 1;
+    if (chk != BECH32_CONST && chk != BECH32M_CONST) return false;
+    *encoding = chk;
+    return true;
 }
 
 static bool convert_bits(uint8_t *out, size_t *outlen, int outbits, const uint8_t *in, size_t inlen, int inbits, int pad) {
@@ -1091,9 +1097,11 @@ static bool segwit_addr_decode(int *witver, uint8_t *witdata, size_t *witdata_le
     uint8_t data[84];
     char hrp_actual[84];
     size_t data_len;
-    if (!bech32_decode(hrp_actual, data, &data_len, addr)) return false;
+    uint32_t encoding;
+    if (!bech32_decode(hrp_actual, data, &data_len, &encoding, addr)) return false;
     if (data_len == 0 || data_len > 65) return false;
     if (data[0] > 16) return false;
+    if (encoding != (data[0] == 0 ? BECH32_CONST : BECH32M_CONST)) return false;
     *witdata_len = 0;
     if (!convert_bits(witdata, witdata_len, 8, data + 1, data_len - 1, 5, 0)) return false;
     if (*witdata_len < 2 || *witdata_len > 40) return false;
@@ -1116,7 +1124,7 @@ static size_t bech32_to_script(uint8_t *out, size_t outsz, const char *addr) {
     memcpy(out + 2, witprog, witprog_len);
 
    if ( opt_debug )
-      applog( LOG_INFO, "Coinbase address uses Bech32 coding");
+      applog( LOG_INFO, "Coinbase address uses %s coding", witver ? "Bech32m" : "Bech32");
 
     return witprog_len + 2;
 }
@@ -1127,10 +1135,13 @@ size_t address_to_script( unsigned char *out, size_t outsz, const char *addr )
 	int addrver;
 	size_t rv;
 
-	if ( !b58dec( addrbin, outsz, addr ) )
+	/* Base58 decoded length is independent of the output script capacity. */
+	if (pk_buffer_size < 5 || pk_buffer_size > pk_buffer_size_max)
+		return 0;
+	if ( !b58dec( addrbin, (size_t)pk_buffer_size, addr ) )
 		return bech32_to_script( out, outsz, addr );
 
-   addrver = b58check( addrbin, outsz, addr );
+   addrver = b58check( addrbin, (size_t)pk_buffer_size, addr );
    if ( addrver < 0 )
 		return 0;
 
@@ -1142,7 +1153,7 @@ size_t address_to_script( unsigned char *out, size_t outsz, const char *addr )
 		case 5:    /* Bitcoin script hash */
 		case 196:  /* Testnet script hash */
 			if ( outsz < ( rv = 23 ) )
-				return rv;
+				return 0;
 			out[ 0] = 0xa9;  /* OP_HASH160 */
 			out[ 1] = 0x14;  /* push 20 bytes */
 			memcpy( &out[2], &addrbin[1], 20 );
@@ -1150,7 +1161,7 @@ size_t address_to_script( unsigned char *out, size_t outsz, const char *addr )
 			return rv;
 		default:
 			if (outsz < (rv = 25))
-				return rv;
+				return 0;
 			out[ 0] = 0x76;  /* OP_DUP */
 			out[ 1] = 0xa9;  /* OP_HASH160 */
 			out[ 2] = 0x14;  /* push 20 bytes */

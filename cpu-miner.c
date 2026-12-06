@@ -139,7 +139,8 @@ static struct timeval stratum_reset_time;
 // it must be set correctly to work.
 const int pk_buffer_size_max = 26;
 int pk_buffer_size = 25;
-static unsigned char pk_script[ 26 ] = { 0 };
+// A native witness program can contain up to 40 bytes, plus two opcodes.
+static unsigned char pk_script[ 42 ] = { 0 };
 static size_t pk_script_size = 0;
 static char coinbase_sig[101] = { 0 };
 char *opt_cert;
@@ -3635,12 +3636,24 @@ int main(int argc, char *argv[])
 
    if ( coinbase_address )
    {
-      pk_script_size = address_to_script( pk_script, pk_buffer_size,
+      pk_script_size = address_to_script( pk_script, sizeof(pk_script),
                                           coinbase_address );
       if ( !pk_script_size )
       {
          applog(LOG_ERR,"Invalid coinbase address: '%s'", coinbase_address );
-         exit(0);
+         return EXIT_FAILURE;
+      }
+      if ( opt_algo == ALGO_ALLIUM && pk_script_size == 34 &&
+           pk_script[0] == 0x51 && pk_script[1] == 0x20 )
+      {
+         if ( strncasecmp(coinbase_address, "grlc1p", 6) &&
+              strncasecmp(coinbase_address, "tgrlc1p", 7) &&
+              strncasecmp(coinbase_address, "rgrlc1p", 7) )
+         {
+            applog(LOG_ERR, "Invalid Garlicoin witness v1 payout address prefix");
+            return EXIT_FAILURE;
+         }
+         applog(LOG_WARNING, "ML-DSA-65 payout: use only after confirmed activation on the connected Garlicoin network");
       }
    }
 
